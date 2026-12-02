@@ -1992,6 +1992,15 @@ class Component extends DCLogic {
     return changed ? Object.assign({}, data, { payments: list }) : null;
   }
 
+  _billCovers(data) {
+    const covers = {};
+    BILL_RULES.forEach(rule => {
+      const t = this._billTarget(data, rule);
+      if (t.idx !== -1 && t.list[t.idx].otherPaid) covers[rule.key] = String(t.list[t.idx].otherPaid).split(',').filter(Boolean);
+    });
+    return covers;
+  }
+
   _billTarget(data, rule) {
     const norm = x => String(x || '').trim().toLowerCase();
     const list = (data.payments || []).slice();
@@ -2255,7 +2264,7 @@ class Component extends DCLogic {
     });
     // recurring bills read from the card data: warn when a period was not charged
     // (judged only up to the date the card data covers) and remind before the next one.
-    const billAnalysis = analyzeBills(EXPENSE_RECORDS, new Date().toISOString().slice(0, 10));
+    const billAnalysis = analyzeBills(EXPENSE_RECORDS, new Date().toISOString().slice(0, 10), self._billCovers(state.data));
     billAnalysis.forEach(a => {
       if (!a.last) return;
       if (a.missed.length) {
