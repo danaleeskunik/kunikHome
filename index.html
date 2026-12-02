@@ -794,7 +794,7 @@ const WA_GROUP_LINK = 'https://chat.whatsapp.com/ER9EGi2GxgS6fv3xS7hsdM?s=cl&p=i
 // is a topic table in "תזכורות לתשלומים" (one row per period) and is watched for a missing
 // period. `names` = existing payment rows this rule may fill (matched by name).
 const BILL_RULES = [
-  { key:'arnona', name:'ארנונה', match:['עיריית רמת השרון'], exclude:['וטרינריה'], months:2, recurrence:'דו-חודשי', names:['ארנונה'] },
+  { key:'arnona', name:'ארנונה', match:['עיריית רמת השרון'], exclude:['וטרינריה'], months:2, voucherDay:18, recurrence:'דו-חודשי', names:['ארנונה'] },
   { key:'water', name:'מים (שרונים)', match:['שרונים','שרונית'], months:2, recurrence:'דו-חודשי', names:['מים','מים שרונים','שרונים'] },
   { key:'power', name:'חשמל (פזגז)', match:['פזגז'], months:1, recurrence:'חודשי', names:['חשמל פזגז','חשמל','פזגז','גז'] },
   { key:'yes', name:'YES', exact:['YES'], months:1, recurrence:'חודשי', names:['yes'] },
@@ -836,6 +836,15 @@ const BILL_MONTHS = ['ינואר','פברואר','מרץ','אפריל','מאי',
 function billPeriodLabel(rule, iso) {
   const p = String(iso).split('-'); const y = parseInt(p[0], 10), m = parseInt(p[1], 10) - 1;
   if (rule.months < 2) return BILL_MONTHS[m] + ' ' + y;
+  if (rule.voucherDay) {
+    // Fixed calendar periods (Jan–Feb, Mar–Apr…): vouchers go out ~voucherDay of the month before the period starts,
+    // so a payment belongs to the latest period whose voucher already existed on the payment date.
+    const day = parseInt(p[2], 10), mm = m + 1;
+    let s0 = 13;
+    while (s0 > 1 && !((s0 - 1) < mm || ((s0 - 1) === mm && day >= rule.voucherDay))) s0 -= 2;
+    const sy = s0 > 12 ? y + 1 : y, sm = (s0 - 1) % 12, em = (sm + 1) % 12, ey = sm === 11 ? sy + 1 : sy;
+    return ey === sy ? (BILL_MONTHS[sm] + '–' + BILL_MONTHS[em] + ' ' + sy) : (BILL_MONTHS[sm] + ' ' + sy + '–' + BILL_MONTHS[em] + ' ' + ey);
+  }
   const m2 = (m + 1) % 12, y2 = m === 11 ? y + 1 : y;
   return y2 === y ? (BILL_MONTHS[m] + '–' + BILL_MONTHS[m2] + ' ' + y) : (BILL_MONTHS[m] + ' ' + y + '–' + BILL_MONTHS[m2] + ' ' + y2);
 }
@@ -879,9 +888,13 @@ function analyzeBills(records, todayIso, covers) {
     while (isoDiffDays(coverage, e) >= BILL_GRACE_DAYS && guard++ < 12) { rows.push({ kind: isCovered(e) ? 'other' : 'missed', d: e }); e = isoAddMonths(e, rule.months); }
     rows.sort((a, b) => a.d.localeCompare(b.d));
     if (rule.months >= 2) {
-      // A late payment followed within half a period by the next one is a catch-up, not a missed period.
-      for (let i = 2; i < rows.length; i++) {
-        if (rows[i].kind === 'paid' && rows[i - 1].kind === 'paid' && rows[i - 2].kind === 'missed' && isoDiffDays(rows[i].d, rows[i - 1].d) < rule.months * 15) { rows.splice(i - 2, 1); i--; }
+      // Two payments bunched together (well under one period apart) are a catch-up: a late bill paid
+      // alongside the next one. The adjacent gap is then covered by them, not a missed period.
+      for (let i = 1; i < rows.length; i++) {
+        if (rows[i].kind === 'paid' && rows[i - 1].kind === 'paid' && isoDiffDays(rows[i].d, rows[i - 1].d) < rule.months * 20) {
+          if (i >= 2 && rows[i - 2].kind === 'missed') { rows.splice(i - 2, 1); i--; }
+          else if (i + 1 < rows.length && rows[i + 1].kind === 'missed') rows.splice(i + 1, 1);
+        }
       }
     }
     if (rule.months < 2) {
