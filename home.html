@@ -878,6 +878,12 @@ function analyzeBills(records, todayIso, covers) {
     let e = out.expected, guard = 0;
     while (isoDiffDays(coverage, e) >= BILL_GRACE_DAYS && guard++ < 12) { rows.push({ kind: isCovered(e) ? 'other' : 'missed', d: e }); e = isoAddMonths(e, rule.months); }
     rows.sort((a, b) => a.d.localeCompare(b.d));
+    if (rule.months >= 2) {
+      // A late payment followed within half a period by the next one is a catch-up, not a missed period.
+      for (let i = 2; i < rows.length; i++) {
+        if (rows[i].kind === 'paid' && rows[i - 1].kind === 'paid' && rows[i - 2].kind === 'missed' && isoDiffDays(rows[i].d, rows[i - 1].d) < rule.months * 15) { rows.splice(i - 2, 1); i--; }
+      }
+    }
     if (rule.months < 2) {
       const merged = [];
       rows.forEach(r => {
